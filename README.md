@@ -4,7 +4,7 @@ Brass Loon Rest Client is a JSON REST interface utility built around System.Net.
 Its primary function is serializing and de-serializing web API data to and from object data
 models.  Version 1.0 supports JWT bearer token authentication.
 
-The component targets .Net Standard and .net 6.
+The component targets .Net Standard and .net 10 & .net 8.
 
 ## Usage
 

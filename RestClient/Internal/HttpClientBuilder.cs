@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -8,24 +9,36 @@ namespace BrassLoon.RestClient.Internal
     internal static class HttpClientBuilder
     {
         private static readonly TimeSpan _defaultTimout = TimeSpan.FromMinutes(5);
-        private static readonly Dictionary<double, HttpClient> _httpClients = new Dictionary<double, HttpClient>();
+        private static readonly ConcurrentDictionary<double, HttpClient> _httpClients = new ConcurrentDictionary<double, HttpClient>();
 
         public static HttpClient Get(TimeSpan? timeout = null)
         {
             if (!timeout.HasValue || timeout.Value.Equals(TimeSpan.Zero))
                 timeout = _defaultTimout;
-            if (!_httpClients.ContainsKey(timeout.Value.TotalMilliseconds))
+            HttpClient httpClient;
+            if (!_httpClients.TryGetValue(timeout.Value.TotalMilliseconds, out httpClient))
             {
                 lock (_httpClients)
                 {
-                    if (!_httpClients.ContainsKey(timeout.Value.TotalMilliseconds))
-                        _httpClients[timeout.Value.TotalMilliseconds] = Create(timeout.Value);
+                    if (!_httpClients.TryGetValue(timeout.Value.TotalMilliseconds, out httpClient))
+                    {
+                        httpClient = Create(timeout.Value);
+                        _httpClients[timeout.Value.TotalMilliseconds] = httpClient;
+                    }
                 }
             }
-            return _httpClients[timeout.Value.TotalMilliseconds];
+            return httpClient;
         }
 
-        public static IEnumerable<HttpClient> GetEnumerator() => _httpClients.Select(i => i.Value);
+        public static IEnumerable<HttpClient> GetEnumerator()
+        {
+            List<HttpClient> result;
+            lock (_httpClients)
+            {
+                result = _httpClients.Select(i => i.Value).ToList();
+            }
+            return result;
+        }
 
         public static HttpClient Create(TimeSpan timeout)
             => Create(timeout, DefaultClientHandler());
@@ -48,10 +61,13 @@ namespace BrassLoon.RestClient.Internal
         {
             lock (_httpClients)
             {
-                foreach (KeyValuePair<double, HttpClient> keyValuePair in _httpClients)
+                while (!_httpClients.IsEmpty)
                 {
-                    _httpClients.Remove(keyValuePair.Key);
-                    keyValuePair.Value.Dispose();
+                    KeyValuePair<double, HttpClient> keyValuePair = _httpClients.First();
+                    if (_httpClients.TryRemove(keyValuePair.Key, out HttpClient httpClient))
+                    {
+                        httpClient.Dispose();
+                    }
                 }
             }
         }
